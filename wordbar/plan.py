@@ -9,6 +9,9 @@ HOUR = 3600
 DAY = 24 * HOUR
 INTERVALS = (HOUR, DAY, 3 * DAY, 7 * DAY, 15 * DAY, 30 * DAY, 60 * DAY, 90 * DAY)
 LABELS = {"new": "未标记", "miss": "不认识", "known": "认识", "done": "已掌握"}
+RELATED_LIMITS = {"spelling_limit": "拼写相近", "sound_limit": "发音相近",
+                  "homophone_limit": "发音相同", "form_limit": "词形变化"}
+MAX_RELATED = 8
 
 
 @dataclass(frozen=True)
@@ -28,12 +31,17 @@ class Settings:
     reset_hour: int = 0
     auto_speak: bool = False
     accent: str = "US"
+    spelling_limit: int = 3
+    sound_limit: int = 3
+    homophone_limit: int = 3
+    form_limit: int = 3
 
     def __post_init__(self):
         for value, lo, hi, name in (
             (self.interval, 1, 86400, "切换秒数"), (self.zh_limit, 1, 20, "中文长度"),
             (self.active, 0, 1000000, "活跃词数"), (self.new_limit, 1, 100000, "每日新词"),
             (self.review_limit, 1, 100000, "每日复习"), (self.reset_hour, 0, 23, "重置小时"),
+            *((getattr(self, key), 0, MAX_RELATED, label) for key, label in RELATED_LIMITS.items()),
         ):
             if type(value) is not int or not lo <= value <= hi:
                 raise ValueError(f"{name}应为 {lo} 到 {hi} 的整数。")

@@ -38,6 +38,21 @@ algorithm
 - **新建**会创建独立词书。**追加**会跳过已有词。**替换**会保留同名词的学习记录并移除旧表独有的词和记录，执行前会再次确认。
 - 「more → 词书管理」可以切换词书、导出不认识或全部未掌握的词、恢复已掌握的词、重置当本词书。导出格式与导入相同。导出词表不包含复习日期和标记，请避免选中原文件作为保存位置。
 
+## 关联词
+
+点开单词后，完整释义下方会按以下顺序显示关联词。各组之间用横线分隔，不显示标题。没有匹配结果的组会自动隐藏，同一个词只显示一次。
+
+| 顺序 | 匹配方式 | 示例 |
+| --- | --- | --- |
+| 1 | 拼写相近，增删或替换一个字母，或交换相邻字母 | affect → effect |
+| 2 | 发音相近，音标相差一个音 | advice → advise |
+| 3 | 发音相同，标准化后的词典音标一致 | flour → flower |
+| 4 | 词形变化，按词典记录显示原形及其他词形 | invoke → invoked、invoking、invokes |
+
+在「more → 关联词数量…」中可单独设置每组的上限，默认每组 3 个，可选 1–8 个或「不显示」。点选关联词会打开 Mac 系统词典，不切换当前单词，也不计入学习记录。
+
+匹配在本机完成，不修改词典。启动后首次学习时会在后台建立索引，拼写和发音匹配可能稍后才出现。候选词优先选用常用词和考试词汇。结果受词典标音及词形记录影响，缺少音标时不匹配发音。使用旧版四列词典仍可匹配拼写和发音，词形变化需要含有 `exchange` 字段的词典。
+
 ## 学习节奏
 
 | 操作 | 结果 |
@@ -60,7 +75,7 @@ algorithm
 
 ## 数据、词典及维护
 
-- 词典随包提供，含 770,611 个词条。源数据为 [ECDICT 的 ecdict.csv](https://github.com/skywind3000/ECDICT)，许可见 `data/ECDICT-LICENSE.txt`。当前版本只保留词头、音标、中英文释义。原始 CSV 的 SHA-256 为 `d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc`。可用 `python3 tools/build_dictionary.py /path/to/ecdict.csv` 重新生成数据库。
+- 优先使用 `data/stardict.db`，可从 [ECDICT SQLite 1.0.28](https://github.com/skywind3000/ECDICT/releases/download/1.0.28/ecdict-sqlite-28.zip) 下载并解压。未找到时使用 `data/ecdict.db`。后者的源数据为 [ECDICT 的 ecdict.csv](https://github.com/skywind3000/ECDICT)，许可见 `data/ECDICT-LICENSE.txt`。重新生成的词典会保留词形、词频和考试标签。原始 CSV 的 SHA-256 为 `d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc`。可用 `python3 tools/build_dictionary.py /path/to/ecdict.csv` 重新生成数据库。
 - 部分专业术语、缩写、变形和短语可能缺少词条或音标，第一条释义也可能与具体语境不同。20 个示例词配有自编双语例句。其他词可在系统词典中查看更多用法。
 - 未收录或没有中文时，尝试从系统 Dictionary Services 读取可用释义，结果可能是英文。可在 Mac 的「词典 → 设置」中启用并下载英汉词典。菜单里的「在字典中查看」会打开系统应用。
 - 词表与标记保存在 `~/Library/Application Support/WordBar/learning.db`，同目录的 `app.log` 为故障日志。退出后复制数据库即可备份。登录启动配置位于 `~/Library/LaunchAgents/local.wordbar.study.plist`。卸载前关闭登录启动，退出 WordBar，移除程序。保留数据目录可以保留学习记录。

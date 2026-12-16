@@ -1,10 +1,11 @@
 """Exercise real rumps callbacks with dialogs suppressed. Run with a macOS GUI session."""
+from concurrent.futures import Future
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from wordbar.study import Study
-from wordbar.plan import Clock
+from wordbar.plan import Clock, RELATED_LIMITS
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires native Cocoa")
@@ -19,6 +20,9 @@ class MenuTests(unittest.TestCase):
         from rumps import events
         self.s = Study(":memory:")
         self.app = WordBar(self.s)
+        # Control when the index becomes available without scanning the real
+        # dictionary once per test.
+        self.app.index_job = Future()
         self.addCleanup(self.app.lexicon.db.close)
         self.addCleanup(self.app._quit)
         for event, method in ((events.before_start, self.app.timer.start),
@@ -38,10 +42,14 @@ class MenuTests(unittest.TestCase):
         item.callback(item)
         self.assertFalse(any(c.args[0] == "操作未完成" for c in self.alert.call_args_list))
 
+    def visible_menu(self):
+        return [getattr(item, "title", None) for item in self.app.menu.values()
+                if not item._menuitem.isHidden()]
+
     def test_compact_menu(self):
         import rumps
         from wordbar.app import mac
-        top = [getattr(item, "title", None) for item in self.app.menu.values()]
+        top = self.visible_menu()
         self.assertEqual(top, ["🟢  已掌握", "📖  在字典中查看", None, "词卡", None, "more"])
         self.assertIsNone(self.app.quit_button)
         with patch.object(mac, "open_dictionary") as lookup:
@@ -53,10 +61,42 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(more[-1].title, "退出 WordBar")
         self.assertIs(more[-1].callback, rumps.quit_application)
         for key in ("speak", "miss", "known", "undo", "prev", "next", "pin", "pause",
-                    "display", "interval", "reveal", "zh_limit", "progress", "order", "mode",
+                    "display", "interval", "reveal", "zh_limit", "related_limits", "progress", "order", "mode",
                     "spaced", "active", "new_limit", "review_limit", "reset_hour", "keep_going",
                     "auto_speak", "accent", "login", "summary", "stats", "import", "books"):
             self.assertTrue(any(item is items[key] for item in more), key)
+
+    def test_related_menu(self):
+        from wordbar.app import mac
+        index = Mock()
+        index.match.return_value = (["effect"], [], ["flower"], ["invoked", "invoking"])
+        self.app.listener.menuWillOpen_(None)
+        self.app.index_job.set_result(index)
+        self.app._tick(None)
+        index.match.assert_not_called()
+        self.app.listener.menuDidClose_(None)
+        self.click("pin")
+        self.app._tick(None)
+        titles = [title.split()[0] if title else None for title in self.visible_menu()[3:]]
+        self.assertEqual(titles, ["词卡", None, "effect", None, "flower", None,
+                                  "invoked", "invoking", None, "more"])
+        with patch.object(mac, "open_dictionary") as lookup:
+            row = self.app.related_rows[3][1][1]
+            row.callback(row)
+            lookup.assert_called_once_with("invoking")
+        self.assertEqual(self.s.current, "reluctant")
+
+    def test_related_limits(self):
+        from wordbar.app import mac
+        self.s.import_words("forms", ["invoke"])
+        self.app._render()
+        with patch.object(mac, "related_limits", return_value=None):
+            self.click("related_limits")
+        self.assertEqual(self.s.cfg.form_limit, 3)
+        with patch.object(mac, "related_limits", return_value={key: 0 for key in RELATED_LIMITS}):
+            self.click("related_limits")
+        self.assertEqual(self.visible_menu()[3:], ["词卡", None, "more"])
+        self.assertEqual(self.s.cfg.form_limit, 0)
 
     def test_inline_settings(self):
         items = self.app.items
@@ -83,6 +123,7 @@ class MenuTests(unittest.TestCase):
         items = self.app.items
         self.assertTrue(items["done"].hidden and items["lookup"].hidden)
         self.assertTrue(self.app.menu["word_separator"]._menuitem.isHidden())
+        self.assertEqual(self.visible_menu(), ["词卡", None, "more"])
         self.assertFalse(items["more"].hidden or items["undo"].hidden)
         self.click("undo")
         self.assertFalse(items["done"].hidden or items["lookup"].hidden)

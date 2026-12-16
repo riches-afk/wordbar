@@ -50,6 +50,7 @@ class Entry:
     zh: str = ""
     en: str = ""
     system: str = ""
+    exchange: str = ""
 
     @property
     def gloss(self):
@@ -64,6 +65,7 @@ class Dictionary:
         path = Path(path).resolve()
         if not path.is_file():
             raise FileNotFoundError(f"未找到词典 {path}。请将解压后的 stardict.db 放入 data 目录。")
+        self.path = path
         self.db = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
         try:
             self._prepare_dictionary()
@@ -79,11 +81,13 @@ class Dictionary:
             columns = {r[1].lower() for r in self.db.execute(f"PRAGMA main.table_info({table})")}
             if not required.issubset(columns):
                 continue
+            self.columns = columns
+            self._exchange = "exchange" if "exchange" in columns else "NULL"
             if table == "stardict":
                 # Only this connection sees the alias. Keep the file read-only and indexed.
                 self.db.execute("""
                     CREATE TEMP VIEW dict AS
-                    SELECT word, phonetic, translation, definition FROM main.stardict
+                    SELECT * FROM main.stardict
                 """)
             return
         raise ValueError("未找到包含 word、phonetic、translation、definition 的 dict 或 stardict 表。")
@@ -95,12 +99,12 @@ class Dictionary:
         ).fetchone() is not None for word in words)
 
     @lru_cache(maxsize=768)
-    def lookup(self, word):
-        row = self.db.execute("""
-            SELECT phonetic, translation, definition FROM dict
+    def lookup(self, word, *, offline=False):
+        row = self.db.execute(f"""
+            SELECT phonetic, translation, definition, {self._exchange} FROM dict
             WHERE word=? COLLATE NOCASE ORDER BY (word=?) DESC, word LIMIT 1
         """, (word, word)).fetchone()
-        phonetic, zh, en = [s or "" for s in row] if row else ("", "", "")
+        phonetic, zh, en, exchange = [s or "" for s in row] if row else ("", "", "", "")
         # ECDICT sometimes uses Cyrillic schwa and ASCII stress marks.
         phonetic = phonetic.strip(" /").translate(str.maketrans("ә':", "əˈː"))
         if phonetic.startswith("."):
@@ -108,8 +112,7 @@ class Dictionary:
         # Some SQLite releases store literal backslash-n between senses.
         zh = zh.replace(r"\n", "\n").strip()
         en = en.replace(r"\n", "\n").strip()
-        return Entry(phonetic, zh, en,
-                     "" if zh else self.fallback(word) or "")
+        return Entry(phonetic, zh, en, "" if zh or offline else self.fallback(word) or "", exchange)
 
 
 def shorten(value, width):

@@ -13,6 +13,7 @@ from urllib.parse import quote
 import AppKit as A
 from Foundation import NSObject, NSURL, NSMakeRect as rect
 
+from .plan import MAX_RELATED, RELATED_LIMITS
 from .words import ROOT
 
 LABEL = "local.wordbar.study"
@@ -207,6 +208,22 @@ def entry(title, hint, initial):
     box.cell().setUsesSingleLineMode_(True)
     if alert(title, hint, ("确定", "取消"), box) == 0:
         return str(box.stringValue()).strip()
+    return None
+
+
+def related_limits(cfg):
+    view = A.NSView.alloc().initWithFrame_(rect(0, 0, 240, 132))
+    controls = {}
+    for i, (key, label) in enumerate(RELATED_LIMITS.items()):
+        y = 100 - 32 * i
+        view.addSubview_(field(label, rect(0, y + 2, 112, 20)))
+        popup = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(118, y, 122, 26), False)
+        popup.addItemsWithTitles_(["不显示"] + [f"{n} 个" for n in range(1, MAX_RELATED + 1)])
+        popup.selectItemAtIndex_(getattr(cfg, key))
+        view.addSubview_(popup)
+        controls[key] = popup
+    if alert("关联词数量", "按下列顺序显示，每类最多显示所选数量。", ("确定", "取消"), view) == 0:
+        return {key: int(popup.indexOfSelectedItem()) for key, popup in controls.items()}
     return None
 
 

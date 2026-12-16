@@ -1,4 +1,5 @@
 """WordBar • macOS menu controller. All UI operations run on the Cocoa main thread."""
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime
 import json
@@ -10,8 +11,9 @@ import rumps
 from rumps import events
 
 from . import mac
-from .plan import LABELS, Clock
-from .words import ROOT, Dictionary, read_list, shorten, status
+from .plan import LABELS, MAX_RELATED, RELATED_LIMITS, Clock
+from .related import RelatedIndex, forms
+from .words import ROOT, Dictionary, read_list, short_zh, shorten, status
 
 DISPLAYS = dict(english="纯英文", bilingual="英文与中文", phonetic="英文与音标", reveal="延时揭晓")
 ORDERS = dict(mixed="混合模式", file="文件顺序", shuffle="随机不重复")
@@ -24,6 +26,7 @@ class WordBar(rumps.App):
         super().__init__("WordBar", title="背单词", quit_button=None)
         self.study = study
         self.lexicon = Dictionary(fallback=mac.system_definition)
+        self.related = self.index_job = None
         self.examples = json.loads((ROOT / "data/examples.json").read_text(encoding="utf-8"))
         self.clock = Clock()
         self.speaker = mac.Speaker()
@@ -79,6 +82,13 @@ class WordBar(rumps.App):
         m["word_separator"] = None
         self.header = mac.Header()
         add(m, "header", "词卡")._menuitem.setView_(self.header.view)
+        self.related_rows = []
+        for key in RELATED_LIMITS:
+            m[key] = None
+            rows = [rumps.MenuItem(f"{key}_{i}") for i in range(MAX_RELATED)]
+            for row in rows:
+                m.add(row)
+            self.related_rows.append((m[key]._menuitem, rows))
         m.add(None)
         more = add(m, "more", "more")
         add(more, "speak", "播放发音", self._speak)
@@ -97,6 +107,7 @@ class WordBar(rumps.App):
         add(more, "interval", "切换间隔…", self._interval)
         add(more, "reveal", "揭晓时间…", self._reveal)
         add(more, "zh_limit", "中文长度…", lambda: self._number("zh_limit", "中文长度", "1–20 个字符"))
+        add(more, "related_limits", "关联词数量…", self._related_limits)
         self._toggle(more, "progress", "在状态栏显示进度")
 
         more.add(None)
@@ -139,6 +150,11 @@ class WordBar(rumps.App):
 
     def _config(self, **changes):
         self._save(replace(self.study.cfg, **changes))
+
+    def _related_limits(self):
+        limits = mac.related_limits(self.study.cfg)
+        if limits is not None:
+            self._config(**limits)
 
     def _save(self, cfg):
         prev = self.study.current
@@ -302,6 +318,15 @@ class WordBar(rumps.App):
         self.study.db.close()
 
     def _tick(self, timer):
+        if (self.index_job is not None and self.index_job.done()
+                and not self.clock.holds.intersection({"menu", "dialog", "sleep"})):
+            try:
+                self.related = self.index_job.result()
+            except Exception:
+                logging.exception("Related-word index unavailable")
+                self.related = RelatedIndex()
+            self.index_job = None
+            self._render_related()
         if self.clock.holds:
             return
         try:
@@ -339,6 +364,29 @@ class WordBar(rumps.App):
         if self.title != prefix + text:
             self.title = prefix + text
 
+    def _render_related(self):
+        word, cfg = self.study.current, self.study.cfg
+        if (word and self.related is None and self.index_job is None
+                and (cfg.spelling_limit or cfg.sound_limit or cfg.homophone_limit)):
+            pool = ThreadPoolExecutor(max_workers=1)
+            self.index_job = pool.submit(RelatedIndex.load, self.lexicon.path)
+            pool.shutdown(wait=False)
+        # Forms are available immediately, even while the index is loading.
+        groups = (self.related or RelatedIndex()).match(self.lexicon, word or "", cfg)
+        roles = forms(self.lexicon, word) if groups[3] else {}
+        for (separator, rows), group in zip(self.related_rows, groups):
+            separator.setHidden_(not group)
+            for i, row in enumerate(rows):
+                row.hidden = i >= len(group)
+                if row.hidden:
+                    continue
+                name = group[i]
+                entry = self.lexicon.lookup(name, offline=True)
+                sound = f"/{shorten(entry.sound, 20)}/" if entry.sound else ""
+                parts = (shorten(name, 22), sound, roles.get(name) or short_zh(entry.zh, 12))
+                row.title = "    ".join(part for part in parts if part)
+                row.set_callback(lambda sender, w=name: self._guard(lambda: mac.open_dictionary(w)))
+
     def _render(self):
         s, cfg, items = self.study, self.study.cfg, self.items
         mastered = sum(c.state == "done" for c in s.cards.values())
@@ -365,6 +413,7 @@ class WordBar(rumps.App):
                     self.idle, tip = "今日完成", "新的学习周期开始后会自动继续。"
             self.header.show(self.idle, s.name or "WordBar", tip)
         self._render_title()
+        self._render_related()
         for k in ("speak", "lookup", "miss", "known", "done", "pin", "next"):
             items[k].hidden = not bool(s.current)
         for k in ("stats", "summary", "restore", "reset", "remaining", "misses"):
