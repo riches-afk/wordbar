@@ -212,10 +212,11 @@ def entry(title, hint, initial):
 
 
 def related_limits(cfg):
-    view = A.NSView.alloc().initWithFrame_(rect(0, 0, 240, 132))
+    height = 32 * len(RELATED_LIMITS) + 4
+    view = A.NSView.alloc().initWithFrame_(rect(0, 0, 240, height))
     controls = {}
     for i, (key, label) in enumerate(RELATED_LIMITS.items()):
-        y = 100 - 32 * i
+        y = height - 32 * (i + 1)
         view.addSubview_(field(label, rect(0, y + 2, 112, 20)))
         popup = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(rect(118, y, 122, 26), False)
         popup.addItemsWithTitles_(["不显示"] + [f"{n} 个" for n in range(1, MAX_RELATED + 1)])

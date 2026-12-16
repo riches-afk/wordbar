@@ -10,7 +10,8 @@ DAY = 24 * HOUR
 INTERVALS = (HOUR, DAY, 3 * DAY, 7 * DAY, 15 * DAY, 30 * DAY, 60 * DAY, 90 * DAY)
 LABELS = {"new": "未标记", "miss": "不认识", "known": "认识", "done": "已掌握"}
 RELATED_LIMITS = {"spelling_limit": "拼写相近", "sound_limit": "发音相近",
-                  "homophone_limit": "发音相同", "form_limit": "词形变化"}
+                  "homophone_limit": "发音相同", "form_limit": "词形变化",
+                  "root_limit": "历史同根词"}
 MAX_RELATED = 8
 
 
@@ -35,6 +36,7 @@ class Settings:
     sound_limit: int = 3
     homophone_limit: int = 3
     form_limit: int = 3
+    root_limit: int = 3
 
     def __post_init__(self):
         for value, lo, hi, name in (

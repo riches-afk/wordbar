@@ -367,7 +367,7 @@ class WordBar(rumps.App):
     def _render_related(self):
         word, cfg = self.study.current, self.study.cfg
         if (word and self.related is None and self.index_job is None
-                and (cfg.spelling_limit or cfg.sound_limit or cfg.homophone_limit)):
+                and (cfg.spelling_limit or cfg.sound_limit or cfg.homophone_limit or cfg.root_limit)):
             pool = ThreadPoolExecutor(max_workers=1)
             self.index_job = pool.submit(RelatedIndex.load, self.lexicon.path)
             pool.shutdown(wait=False)

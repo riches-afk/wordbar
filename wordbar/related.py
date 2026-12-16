@@ -1,7 +1,11 @@
-"""Offline word neighbors from ECDICT spellings, phonetics and exchange links."""
+"""Offline ECDICT neighbors and optional, documented historical root matches."""
 from collections import defaultdict
 from contextlib import closing
+from difflib import SequenceMatcher
+from functools import lru_cache
+import logging
 import re
+import sqlite3
 from string import ascii_lowercase
 
 from .words import Dictionary
@@ -58,6 +62,20 @@ def _edits(key, symbols):
                 yield left + symbol + right[1:]
 
 
+@lru_cache(maxsize=256)
+def _same_root(path, word):
+    """Only explicit links in the separate etymology dictionary qualify."""
+    try:
+        if not path.is_file():
+            return ()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            rows = db.execute("SELECT DISTINCT related_word FROM same_root_words WHERE word=?", (word,))
+            return tuple(row[0] for row in rows)
+    except (OSError, sqlite3.Error) as exc:
+        logging.warning("Historical roots unavailable: %s", exc)
+        return ()
+
+
 class RelatedIndex:
     def __init__(self):
         self.rank = {}
@@ -93,11 +111,12 @@ class RelatedIndex:
         return index
 
     def match(self, lexicon, word, cfg):
-        """Return four disjoint groups in menu order, skipping the current word."""
+        """Return disjoint groups in menu order, skipping the current word."""
         word = word.lower()
         if not (word.isascii() and word.isalpha()) or not (
-                cfg.spelling_limit or cfg.sound_limit or cfg.homophone_limit or cfg.form_limit):
-            return (), (), (), ()
+                cfg.spelling_limit or cfg.sound_limit or cfg.homophone_limit
+                or cfg.form_limit or cfg.root_limit):
+            return (), (), (), (), ()
         family = forms(lexicon, word)
         exclude = {word, *family}
         spelling, exact, near, close = set(), set(), set(), set()
@@ -129,6 +148,22 @@ class RelatedIndex:
 
         preferred = sorted(close - exclude, key=rank)[:cfg.sound_limit]
         spelled = sorted(spelling.difference(preferred), key=rank)[:cfg.spelling_limit]
-        similar = sorted(near.difference(spelled), key=lambda w: (w not in close, rank(w)))[:cfg.sound_limit]
         same = sorted(exact, key=rank)[:cfg.homophone_limit]
-        return spelled, similar, same, list(family)[:cfg.form_limit]
+        roots = []
+        if cfg.root_limit and self.rank:
+            # Keep spelling, close sound contrasts, homophones and inflections
+            # in their original groups. Roots take priority over loose sound matches.
+            reserved = {word, *family, *spelled, *preferred, *same}
+            candidates = _same_root(lexicon.path.with_name("etymology.db"), word)
+
+            def root_rank(w):
+                # Prefer visible stems such as -fer and -voke. Cap overlap so
+                # rare words like convoke don't outrank evoke for invoke.
+                shared = SequenceMatcher(None, word, w).find_longest_match().size
+                return word[-3:] != w[-3:], -min(shared, 4), rank(w)
+
+            roots = sorted((w for w in candidates if w in self.rank and w not in reserved),
+                           key=root_rank)[:cfg.root_limit]
+        similar = sorted(near.difference(spelled, roots),
+                         key=lambda w: (w not in close, rank(w)))[:cfg.sound_limit]
+        return spelled, similar, same, list(family)[:cfg.form_limit], roots

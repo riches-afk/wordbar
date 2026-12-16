@@ -69,7 +69,7 @@ class MenuTests(unittest.TestCase):
     def test_related_menu(self):
         from wordbar.app import mac
         index = Mock()
-        index.match.return_value = (["effect"], [], ["flower"], ["invoked", "invoking"])
+        index.match.return_value = (["effect"], [], ["flower"], ["invoked", "invoking"], ["evoke"])
         self.app.listener.menuWillOpen_(None)
         self.app.index_job.set_result(index)
         self.app._tick(None)
@@ -79,11 +79,14 @@ class MenuTests(unittest.TestCase):
         self.app._tick(None)
         titles = [title.split()[0] if title else None for title in self.visible_menu()[3:]]
         self.assertEqual(titles, ["词卡", None, "effect", None, "flower", None,
-                                  "invoked", "invoking", None, "more"])
+                                  "invoked", "invoking", None, "evoke", None, "more"])
         with patch.object(mac, "open_dictionary") as lookup:
             row = self.app.related_rows[3][1][1]
             row.callback(row)
             lookup.assert_called_once_with("invoking")
+            root = self.app.related_rows[4][1][0]
+            root.callback(root)
+            lookup.assert_called_with("evoke")
         self.assertEqual(self.s.current, "reluctant")
 
     def test_related_limits(self):
@@ -97,6 +100,7 @@ class MenuTests(unittest.TestCase):
             self.click("related_limits")
         self.assertEqual(self.visible_menu()[3:], ["词卡", None, "more"])
         self.assertEqual(self.s.cfg.form_limit, 0)
+        self.assertEqual(self.s.cfg.root_limit, 0)
 
     def test_inline_settings(self):
         items = self.app.items

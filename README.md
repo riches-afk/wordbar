@@ -48,10 +48,13 @@ algorithm
 | 2 | 发音相近，音标相差一个音 | advice → advise |
 | 3 | 发音相同，标准化后的词典音标一致 | flour → flower |
 | 4 | 词形变化，按词典记录显示原形及其他词形 | invoke → invoked、invoking、invokes |
+| 5 | 历史同根词，优先显示拼写中能看出共同词干的常用词 | invoke → provoke、evoke、revoke |
 
 在「more → 关联词数量…」中可单独设置每组的上限，默认每组 3 个，可选 1–8 个或「不显示」。点选关联词会打开 Mac 系统词典，不切换当前单词，也不计入学习记录。
 
 匹配在本机完成，不修改词典。启动后首次学习时会在后台建立索引，拼写和发音匹配可能稍后才出现。候选词优先选用常用词和考试词汇。结果受词典标音及词形记录影响，缺少音标时不匹配发音。使用旧版四列词典仍可匹配拼写和发音，词形变化需要含有 `exchange` 字段的词典。
+
+「历史同根词」只使用 `data/etymology.db` 中明确记录的共同词根。拼写和词频只用于排序，音标与中文释义仍来自原词典。同一个词符合多组条件时只显示一次。词源关系有时很远，现代含义可能已不同。词源库缺失、无法读取或没有匹配时，该组自动隐藏。
 
 ## 学习节奏
 
@@ -75,6 +78,7 @@ algorithm
 
 ## 数据、词典及维护
 
+- 随附的 `data/etymology.db` 由 David Roher 的 [etymology-db](https://github.com/droher/etymology-db) 整理而成，原始资料来自 [Wiktionary 贡献者](https://en.wiktionary.org/)，使用 [Nickmancol 提供的数据快照](https://huggingface.co/datasets/Nickmancol/etymology/tree/bddf16c17043c0e07475a558a5507a183feb022e)。该词源库按 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) 发布。仅保留英文单词的直接词根记录，过滤部分词缀及孤立词根，去重并转换为 SQLite。来源、改动和许可也保存在库内的 `metadata` 表中。
 - 优先使用 `data/stardict.db`，可从 [ECDICT SQLite 1.0.28](https://github.com/skywind3000/ECDICT/releases/download/1.0.28/ecdict-sqlite-28.zip) 下载并解压。未找到时使用 `data/ecdict.db`。后者的源数据为 [ECDICT 的 ecdict.csv](https://github.com/skywind3000/ECDICT)，许可见 `data/ECDICT-LICENSE.txt`。重新生成的词典会保留词形、词频和考试标签。原始 CSV 的 SHA-256 为 `d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc`。可用 `python3 tools/build_dictionary.py /path/to/ecdict.csv` 重新生成数据库。
 - 部分专业术语、缩写、变形和短语可能缺少词条或音标，第一条释义也可能与具体语境不同。20 个示例词配有自编双语例句。其他词可在系统词典中查看更多用法。
 - 未收录或没有中文时，尝试从系统 Dictionary Services 读取可用释义，结果可能是英文。可在 Mac 的「词典 → 设置」中启用并下载英汉词典。菜单里的「在字典中查看」会打开系统应用。
