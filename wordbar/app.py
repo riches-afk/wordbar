@@ -14,21 +14,21 @@ from .plan import LABELS, Clock
 from .words import ROOT, Dictionary, read_list, shorten, status
 
 DISPLAYS = dict(english="纯英文", bilingual="英文与中文", phonetic="英文与音标", reveal="延时揭晓")
-ORDERS = dict(mixed="混合 · 到期优先", file="文件顺序", shuffle="随机不重复")
+ORDERS = dict(mixed="混合模式", file="文件顺序", shuffle="随机不重复")
 MODES = dict(loop="无限循环", daily="每日计划")
 ACCENTS = dict(US="美式英语", GB="英式英语")
 
 
 class WordBar(rumps.App):
     def __init__(self, study):
-        super().__init__("WordBar", title="背单词", quit_button="退出 WordBar")
+        super().__init__("WordBar", title="背单词", quit_button=None)
         self.study = study
         self.lexicon = Dictionary(fallback=mac.system_definition)
         self.examples = json.loads((ROOT / "data/examples.json").read_text(encoding="utf-8"))
         self.clock = Clock()
         self.speaker = mac.Speaker()
         self.items = {}
-        self.choices = []
+        self.choices = {}
         self.checks = {}
         self._menu_setup()
         self.listener = mac.WBMenuTrackingDelegate.alloc().init()
@@ -63,9 +63,9 @@ class WordBar(rumps.App):
 
     def _options(self, parent, key, title, options):
         sub = self._add(parent, key, title)
+        self.choices[key] = (title, options)
         for val, label in options.items():
-            item = self._add(sub, key + val, label, lambda v=val: self._config(**{key: v}))
-            self.choices.append((item, key, val))
+            self._add(sub, key + val, label, lambda v=val: self._config(**{key: v}))
 
     def _toggle(self, parent, key, title):
         self.checks[key] = self._add(parent, key, title, lambda: self._config(
@@ -74,56 +74,68 @@ class WordBar(rumps.App):
     def _menu_setup(self):
         m = self.menu
         add = self._add
+        add(m, "done", "🟢  已掌握", lambda: self._mark("done"))
+        add(m, "lookup", "📖  在字典中查看", lambda: mac.open_dictionary(self.study.current))
+        m["word_separator"] = None
         self.header = mac.Header()
         add(m, "header", "词卡")._menuitem.setView_(self.header.view)
-        add(m, "speak", "播放发音", self._speak)
-        add(m, "lookup", "在系统词典中查看", lambda: mac.open_dictionary(self.study.current))
         m.add(None)
-        for state, label in [("miss", "🔴  不认识"), ("known", "🟡  认识"), ("done", "🟢  已掌握")]:
-            add(m, state, label, lambda s=state: self._mark(s))
-        add(m, "undo", "撤销上次标记", lambda: self._move(self.study.undo))
-        m.add(None)
-        add(m, "prev", "上一个单词", lambda: self._move(self.study.previous))
-        add(m, "next", "下一个单词", lambda: self._move(self.study.next))
-        add(m, "pin", "固定当前单词", lambda: self._hold("pin"))
-        add(m, "pause", "暂停学习", lambda: self._hold("paused"))
-        m.add(None)
-        add(m, "summary", "当前进度")
-        add(m, "stats", "学习统计…", self._stats)
-        add(m, "import", "导入词表…", self._import)
-        books = add(m, "books", "词书管理")
-        add(books, "switch", "切换词书…", self._switch)
-        add(books, "sample", "载入示例词书", lambda: self._import(sample=True))
-        books.add(None)
-        add(books, "misses", "导出不认识的词…", lambda: self._export(True))
-        add(books, "remaining", "导出全部未掌握的词…", lambda: self._export(False))
-        books.add(None)
-        add(books, "restore", "恢复已掌握的词…", self._restore)
-        add(books, "reset", "重置当前词书进度…", self._reset)
-        settings = add(m, "settings", "设置")
-        self._options(settings, "display", "状态栏显示", DISPLAYS)
-        add(settings, "interval", "切换间隔…", self._interval)
-        add(settings, "reveal", "揭晓时间…", self._reveal)
-        add(settings, "zh_limit", "中文长度…", lambda: self._number("zh_limit", "中文长度", "1–20 个字符"))
-        self._toggle(settings, "progress", "在状态栏显示已掌握进度")
-        settings.add(None)
-        self._options(settings, "order", "播放顺序", ORDERS)
-        self._options(settings, "mode", "学习模式", MODES)
-        self._toggle(settings, "spaced", "间隔复习")
-        add(settings, "active", "滚动学习范围…", lambda: self._number(
+        more = add(m, "more", "more")
+        add(more, "speak", "播放发音", self._speak)
+        add(more, "miss", "🔴  不认识", lambda: self._mark("miss"))
+        add(more, "known", "🟡  认识", lambda: self._mark("known"))
+        add(more, "undo", "撤销上次标记", lambda: self._move(self.study.undo))
+        more["navigation_separator"] = None
+        add(more, "prev", "上一个单词", lambda: self._move(self.study.previous))
+        add(more, "next", "下一个单词", lambda: self._move(self.study.next))
+        add(more, "pin", "固定当前单词", lambda: self._hold("pin"))
+        add(more, "pause", "暂停学习", lambda: self._hold("paused"))
+
+        more.add(None)
+        add(more, "display_heading", "显示设置")
+        self._options(more, "display", "状态栏显示", DISPLAYS)
+        add(more, "interval", "切换间隔…", self._interval)
+        add(more, "reveal", "揭晓时间…", self._reveal)
+        add(more, "zh_limit", "中文长度…", lambda: self._number("zh_limit", "中文长度", "1–20 个字符"))
+        self._toggle(more, "progress", "在状态栏显示进度")
+
+        more.add(None)
+        add(more, "study_heading", "学习设置")
+        self._options(more, "order", "播放顺序", ORDERS)
+        self._options(more, "mode", "学习模式", MODES)
+        self._toggle(more, "spaced", "间隔复习")
+        add(more, "active", "活跃词数…", lambda: self._number(
             "active", "活跃词数", "无限循环模式下，掌握一个自动补入一个。输入 0 使用全部词。"))
-        daily = add(settings, "daily", "每日计划设置")
         for key, name, hint in [
             ("new_limit", "每日新词", "当天首次展示的新词上限"),
             ("review_limit", "每日复习", "每天预留给旧词的名额"),
-            ("reset_hour", "重置小时", "输入本地时间 0–23，0 表示午夜。")]:
-            add(daily, key, name + "…", lambda k=key, n=name, h=hint: self._number(k, n, h))
-        self._toggle(daily, "keep_going", "完成计划后继续轮播")
-        settings.add(None)
-        self._toggle(settings, "auto_speak", "切换时自动发音")
-        self._options(settings, "accent", "发音口音", ACCENTS)
-        add(settings, "login", "登录时启动", lambda: mac.set_login(not mac.AGENT.exists()))
-        m.add(None)
+            ("reset_hour", "每日重置", "输入本地时间 0–23，0 表示午夜。")]:
+            add(more, key, name + "…", lambda k=key, n=name, h=hint: self._number(k, n, h))
+        self._toggle(more, "keep_going", "完成计划后继续轮播")
+
+        more.add(None)
+        add(more, "other_heading", "其他设置")
+        self._toggle(more, "auto_speak", "切换时自动发音")
+        self._options(more, "accent", "发音口音", ACCENTS)
+        add(more, "login", "登录时启动", lambda: mac.set_login(not mac.AGENT.exists()))
+
+        more.add(None)
+        add(more, "books_heading", "词书与数据")
+        add(more, "summary", "当前进度")
+        add(more, "stats", "学习统计…", self._stats)
+        add(more, "import", "导入词表…", self._import)
+        books = add(more, "books", "词书管理")
+        add(books, "switch", "切换词书…", self._switch)
+        add(books, "sample", "载入示例词书", lambda: self._import(sample=True))
+        books["export_separator"] = None
+        add(books, "misses", "导出不认识的词…", lambda: self._export(True))
+        add(books, "remaining", "导出全部未掌握的词…", lambda: self._export(False))
+        books["restore_separator"] = None
+        add(books, "restore", "恢复已掌握的词…", self._restore)
+        add(books, "reset", "重置当前词书进度…", self._reset)
+
+        more.add(None)
+        more.add(rumps.MenuItem("退出 WordBar", callback=rumps.quit_application))
 
     def _config(self, **changes):
         self._save(replace(self.study.cfg, **changes))
@@ -339,7 +351,7 @@ class WordBar(rumps.App):
             self.header.show(s.current, note, self._full_meaning(s.current, e))
         else:
             if not s.book:
-                self.idle, tip = "背单词", "导入 TXT 词表，或从词书管理中载入示例。"
+                self.idle, tip = "背单词", "在 more 中导入 TXT 词表，或从「词书管理」载入示例。"
             elif len(s.cards) == mastered:
                 self.idle, tip = "全部掌握", "可以继续导入或恢复单词。"
             else:
@@ -357,6 +369,10 @@ class WordBar(rumps.App):
             items[k].hidden = not bool(s.current)
         for k in ("stats", "summary", "restore", "reset", "remaining", "misses"):
             items[k].hidden = not bool(s.book)
+        self.menu["word_separator"]._menuitem.setHidden_(not bool(s.current))
+        items["more"]["navigation_separator"]._menuitem.setHidden_(not (s.current or s.undo_data))
+        for key in ("export_separator", "restore_separator"):
+            items["books"][key]._menuitem.setHidden_(not bool(s.book))
         items["switch"].hidden = len(s.books()) < 2
         items["prev"].hidden = not bool(s.history)
         items["undo"].hidden = not bool(s.undo_data)
@@ -372,12 +388,16 @@ class WordBar(rumps.App):
         items["zh_limit"].title = f"中文长度  ·  {cfg.zh_limit} 字…"
         items["active"].title = f"活跃词数  ·  {cfg.active or '全部'}…"
         items["active"].hidden = cfg.mode != "loop"
-        items["daily"].hidden = cfg.mode != "daily"
+        for key in ("new_limit", "review_limit", "reset_hour", "keep_going"):
+            items[key].hidden = cfg.mode != "daily"
         items["new_limit"].title = f"每日新词  ·  {cfg.new_limit}…"
         items["review_limit"].title = f"每日复习  ·  {cfg.review_limit}…"
         items["reset_hour"].title = f"每日重置  ·  {cfg.reset_hour:02d}:00…"
         items["login"].state = int(mac.AGENT.exists())
-        for item, key, val in self.choices:
-            item.state = int(getattr(cfg, key) == val)
+        for key, (title, options) in self.choices.items():
+            selected = getattr(cfg, key)
+            items[key].title = f"{title}  ·  {options[selected]}"
+            for val in options:
+                items[key + val].state = int(selected == val)
         for key, item in self.checks.items():
             item.state = int(getattr(cfg, key))
